@@ -36,6 +36,7 @@ async def generate_response(
     query: str,
     chat_id: str,
     session: AsyncSession,
+    user_id: UUID | None = None,
 ):
     # Validate chat_id
     try:
@@ -51,6 +52,7 @@ async def generate_response(
             content=query,
             role="user",
             chat_id=chat_uuid,
+            user_id=user_id,
         ),
         session=session,
     )
@@ -67,7 +69,8 @@ async def generate_response(
     logger.info(f"Human message added to chat history with session_id: {chat_id} ")
 
     # Get context
-    context = await search_services.mmr_search(query=query, session=session)
+    context_sources = await search_services.mmr_search(query=query, session=session)
+    context = "\n\n".join([src["content"] for src in context_sources])
 
     # Prompt to reformulate the query
     contextualize_q_system_prompt = (
@@ -143,8 +146,16 @@ async def generate_response(
                 content=full_response,
                 role="bot",
                 chat_id=chat_uuid,
+                user_id=user_id,
             ),
             session=session,
+            sources=[
+                {
+                    "document_id": source["document_id"],
+                    "snippet": source["snippet"],
+                }
+                for source in context_sources
+            ],
         )
 
         # Create bot message in history queue

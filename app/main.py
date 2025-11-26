@@ -12,6 +12,7 @@ from app.chat.routes import chat_router
 from app.llm_model.routes import conversation_router
 from app.message.routes import message_router
 from app.openapi.api_key import api_key_router
+from app.assistant.routes import assistant_router
 
 
 version_prefix = Config.VERSION
@@ -19,9 +20,10 @@ version_prefix = Config.VERSION
 
 # Initialize FastAPI app
 app = FastAPI(
-    title="Chatbot Backend with RAG",
+    title="Warehouse Knowledge Assistant",
     description="""
-This is a backend service for a **Retrieval-Augmented Generation (RAG)** chatbot system.
+This service powers a Retrieval-Augmented Generation (RAG) assistant for warehouse SOPs, safety manuals,
+and process documents. It supports authenticated warehouse teams, document ingestion, search, and chat.
 """,
     version="1.0.0",
     contact={
@@ -47,7 +49,7 @@ register_all_errors(app)
 # Heath check
 @app.get(f"/{version_prefix}/health", tags=["Health"])
 async def health_check():
-    return {"status": "Welcome to Chat API!"}
+    return {"status": "Warehouse Knowledge Assistant is running"}
 
 
 # Add route
@@ -73,4 +75,7 @@ app.include_router(
 )
 app.include_router(
     api_key_router, prefix=f"/{version_prefix}/api-key", tags=["api_key"]
+)
+app.include_router(
+    assistant_router, prefix=f"/{version_prefix}/assistant", tags=["assistant"]
 )

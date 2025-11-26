@@ -10,6 +10,17 @@ services:
       - backend
       - minio
       - ollama
+      - frontend
+    networks:
+      - app_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: warehouse-frontend
+    ports:
+      - "3000:80"
     networks:
       - app_network
 

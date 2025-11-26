@@ -1,183 +1,85 @@
-## Chatbot Backend (RAG) – FastAPI
+# Warehouse Knowledge Assistant
 
-Production-ready backend for a Retrieval-Augmented Generation (RAG) chatbot. It handles document ingestion, chunking, embeddings, vector search, and chat generation via local LLMs (Ollama) or API-based providers.
+Self-hosted Retrieval-Augmented Generation (RAG) platform for warehouse teams. Upload SOPs, safety manuals, checklists, and process docs, then let staff chat with an AI assistant that cites the right procedures.
+
 <p align="center">
-  <img src="assets/images/rag-drawio.png" alt="Chatbot Diagram" width="650" height="auto">
+  <img src="assets/images/rag-drawio.png" alt="Warehouse Knowledge Assistant Diagram" width="650" height="auto">
 </p>
 
-### Features
-- **FastAPI** service with API versioning and OpenAPI docs
-- **RAG pipeline**: document upload → chunking → embeddings → vector search → chat
-- **PostgreSQL + pgvector** for vector search
-- **MinIO** for object storage (documents, artifacts)
-- **Redis** for caching/session/queues
-- **Celery** (broker/backend configurable) for async tasks
-- **Ollama** integration for local LLMs (model pulled on startup)
-- **JWT auth** (access/refresh), email verification, password reset
-- **Nginx** reverse proxy
+## Stack
+- **Backend**: FastAPI with JWT auth, API versioning, and Swagger
+- **Data**: PostgreSQL + pgvector for vector search
+- **Storage**: MinIO for SOP files
+- **Queue/Cache**: Redis + Celery
+- **LLM**: Ollama (local models)
+- **Frontend**: React + TypeScript (Vite) in `/frontend`
+- **Proxy**: Nginx
 
-### Architecture
-- **API**: FastAPI (`app/main.py`), paginated endpoints, middleware, error handling
-- **Auth**: JWT, OAuth-style flows under `/{VERSION}/oauth`
-- **Knowledge Base**: `/{VERSION}/kb` for KB entities
-- **Documents**: `/{VERSION}/document` for upload/ingest
-- **Chunks**: `/{VERSION}/chunking` for text splitting
-- **Embeddings**: `/{VERSION}/embedding` to generate/store vectors
-- **Chat**: `/{VERSION}/chat` for RAG conversations; `/{VERSION}/c` for conversations; `/{VERSION}/message` for messages
-- **API Keys**: `/{VERSION}/api-key`
+## Core Concepts
+- **Warehouse SOP Library**: formerly "knowledge base". Organize SOPs, manuals, and safety procedures.
+- **Documents**: SOPs, checklists, manuals, incident playbooks, and return/damage workflows.
+- **Users & Roles**:
+  - `admin`: manage users, SOP libraries, documents, and settings.
+  - `staff`: upload/view SOPs and chat with the assistant.
+  - (future) `supervisor`: analytics/read-only insights.
 
-Backed services via `docker-compose.yml`:
-- `nginx` on port 80 → routes to backend and services
-- `backend` (FastAPI) on port 8000
-- `db` PostgreSQL (pgvector) on port 5433 (host)
-- `minio` on ports 9000/9001
-- `redis` on port 6379
-- `ollama` on port 11435 (mapped to container 11434)
+## Running with Docker Compose
+1. Copy env and set secrets:
+   ```bash
+   cp .env.example .env
+   ```
+2. Configure required values in `.env` (database, MinIO keys, JWT secrets). Set `LLM_MODEL` and `OLLAMA_HOST` for your local Ollama server.
+3. Build and start the stack (backend, frontend, Ollama, Redis, Postgres, MinIO, Nginx):
+   ```bash
+   docker-compose up --build
+   ```
+4. Access services:
+   - Frontend: http://localhost:3000
+   - Backend (through Nginx): http://localhost
+   - Swagger: http://localhost/docs
+   - MinIO console: http://localhost:9001
 
-### Quick Start (Docker)
-1) Copy and configure environment
+## Configuring Ollama
+- Default model: set `LLM_MODEL` in `.env` (e.g., `LLM_MODEL=deepseek-r1:8b`).
+- Endpoint: `OLLAMA_HOST=http://ollama:11434` (internal) and mapped to host `11435`.
+- Compose pulls the model on startup. If you change models, restart with `docker-compose up --build`.
+
+## Creating the first admin user
+Use the signup endpoint then patch the role in the database (or add an admin seeder as needed):
 ```bash
-cp .env.example .env
-# Edit .env with your secrets and settings (see Environment Variables below)
+# Signup
+curl -X POST http://localhost/v1/oauth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","username":"admin","first_name":"Admin","last_name":"User","password":"ChangeMe123!","confirm_password":"ChangeMe123!"}'
+
+# Update role to admin (psql)
+psql "$POSTGRES_URL" -c "UPDATE \"user\" SET role='admin' WHERE email='admin@example.com';"
 ```
 
-2) Start the stack
-```bash
-docker compose up -d --build
-```
+## Uploading SOPs and chatting
+1. Create a Warehouse SOP Library via the `/v1/kb` endpoints.
+2. Upload SOP documents to that library with `/v1/document` (the React UI exposes upload and delete under "SOP Library").
+3. Ask questions on the Chat page. The assistant responds with answers and source snippets:
+   ```json
+   {
+     "question": "How do we handle a damaged pallet on inbound?",
+     "answer": "...",
+     "sources": [{"doc_id": "...", "filename": "damage-procedure.pdf", "snippet": "..."}]
+   }
+   ```
+4. Each Q/A stores the user ID, timestamp, and referenced documents for traceability.
 
-3) Verify services
-```bash
-# Backend health
-curl http://localhost:8000/{VERSION}/health
-
-# Ollama tags (through host mapping)
-curl http://localhost:11435/api/tags
-
-# MinIO Console
-open http://localhost:9001
-```
-
-4) API docs
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
-
-If running behind `nginx` on port 80, the same routes are available at `http://localhost`.
-
-### Local Development (no Docker)
-Prerequisites: Python 3.13, PostgreSQL with pgvector, Redis, MinIO, Ollama (optional if using remote LLM)
-
+## Local development (without Docker)
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-
 cp .env.example .env
-# Edit .env
-
-# Run database migrations (optional if using alembic)
 alembic upgrade head
-
-# MinIO start
-minio server --console-address ":9001" /data
-
-# Ollama start
-ollama server
-
-# Redis start
-redis-server
-
-# Celery task
-celery -A app.celery_task.c_app worker -l info
-
-# Start dev server
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### Environment Variables
-The app loads settings from `.env` (see `app/config.py`). At minimum, provide:
-
-```bash
-# Database
-DATABASE_URL_ASYNCPG_DRIVER=postgresql+asyncpg://USER:PASS@HOST:PORT/DB
-DATABASE_URL_PSYCOPG_DRIVER=postgresql+psycopg://USER:PASS@HOST:PORT/DB
-PSYCOPG_CONNECT=host=HOST port=PORT dbname=DB user=USER password=PASS
-
-# MinIO
-MINIO_URL=http://minio:9000
-MINIO_ACCESS_KEY=changeme
-MINIO_SECRET_KEY=changeme
-BUCKET_NAME=chatbot
-
-# Auth / Security
-SECRET_KEY=changeme
-SALT=changeme
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-REFRESH_TOKEN_EXPIRE_DAYS=7
-JTI_EXPIRY_SECOND=1209600
-
-# Redis
-REDIS_URL=redis://redis:6379/0
-
-# Email (for verification/reset)
-MAIL_USERNAME=your@email
-MAIL_PASSWORD=app-password
-MAIL_FROM=sender@email
-MAIL_SERVER=smtp.example.com
-
-# Celery
-BROKER_URL=redis://redis:6379/1
-BACKEND_URL=redis://redis:6379/2
-
-# Models / LLM
-EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
-LLM_MODEL=deepseek-r1:8b
-OLLAMA_HOST=http://ollama:11434
-
-# App
-DOMAIN_NAME=http://localhost
-VERSION=v1
-```
-
-Note: `docker-compose.yml` maps Ollama to host `11435` and runs `ollama pull $LLM_MODEL` on startup.
-
-### Database and Migrations
-- Alembic config in `migrate/` and `alembic.ini`
-- Run migrations:
-```bash
-alembic upgrade head
-```
-
-### Common Endpoints
-- Health: `GET /{VERSION}/health`
-- Auth: `/{VERSION}/oauth/*`
-- KB: `/{VERSION}/kb/*`
-- Documents: `/{VERSION}/document/*`
-- Chunking: `/{VERSION}/chunking/*`
-- Embedding: `/{VERSION}/embedding/*`
-- Chat: `/{VERSION}/chat/*`
-- Conversation: `/{VERSION}/c/*`
-- Message: `/{VERSION}/message/*`
-- API Key: `/{VERSION}/api-key/*`
-
-Actual schemas and request/response bodies are documented in Swagger.
-
-### Development Notes
-- App entry: `app/main.py`
-- Config: `app/config.py`
-- Services and routers organized by domain under `app/`
-- File uploads: `uploads/`
-- Nginx config: `nginx.conf`
-- Docker build: `Dockerfile`
-- Compose stack: `docker-compose.yml`
-
-### Testing
-You can add tests under `app/tests/` (folder present). Run with:
+## Tests
 ```bash
 pytest -q
 ```
-
-### License
-MIT – see `LICENSE`.
-

@@ -57,7 +57,7 @@ class UserService:
         user_data_dict = user_data.model_dump(exclude={"password"})
         new_user = User(**user_data_dict)
         new_user.hashed_password = get_hashed_password(user_data.password)
-        new_user.role = "user"
+        new_user.role = "staff"
         session.add(new_user)
         await session.commit()
         return new_user
