@@ -12,13 +12,15 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
 class ChatService:
-    async def create_new_chat(self, user: UserModel, session:AsyncSession):
+    async def create_new_chat(self, user: UserModel, session: AsyncSession):
         username = user.username
-        data_dict = dict(username=username)
+        data_dict = dict(username=username, user_id=user.id)
         new_chat = Chat(**data_dict)
         session.add(new_chat)
         await session.commit()
+        await session.refresh(new_chat)
         return new_chat
 
     async def get_all_chat(self, session: AsyncSession):
@@ -29,7 +31,7 @@ class ChatService:
         chat_uuid = UUID(chat_id)
         result = await session.get(Chat, chat_uuid)
         if not result:
-            raise HTTPException(status_code=404, detail= "Chat not found")
+            raise HTTPException(status_code=404, detail="Chat not found")
         return result
 
     async def delete_chat(self, chat_id: str, session: AsyncSession):

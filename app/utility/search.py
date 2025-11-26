@@ -23,12 +23,22 @@ class SearchServices:
         self.db = db
         self.vector_table = vector_table
 
-    async def get_content_by_chunk_id(self, chunks_id: list[UUID] | UUID, session: AsyncSession) -> list[str] | str:
+    async def get_chunks_by_id(
+        self, chunks_id: list[UUID] | UUID, session: AsyncSession
+    ) -> dict[UUID, Chunk]:
         uuid_list = [i for i in chunks_id]
         statement = select(Chunk).where(Chunk.id.in_(uuid_list))
         results = await session.exec(statement)
-        contents = [chunk.content for chunk in results]
-        return contents
+        return {chunk.id: chunk for chunk in results}
+
+    async def get_documents_by_id(
+        self, document_ids: list[UUID], session: AsyncSession
+    ) -> dict[UUID, Any]:
+        from app.core.model import Document
+
+        statement = select(Document).where(Document.id.in_(document_ids))
+        results = await session.exec(statement)
+        return {doc.id: doc for doc in results}
 
     async def search(self,
                      query: str,
@@ -63,25 +73,27 @@ class SearchServices:
         except Exception as e:
             logger.error(f"Vector search failed {str(e)}")
 
-    async def   mmr_search(
-            self,
-            query: str,
-            session: AsyncSession,
-            k: int = 4,
-            distance_function: str = str("<=>"),  # as cosine similarity
-            hnsw_ef_search: int = 40,
-            fetch_k: int = 30,
-            lambda_mult: float = 0.7
-    ) -> list[str] | str:
-        """Calculate maximal marginal relevance."""
+    async def mmr_search(
+        self,
+        query: str,
+        session: AsyncSession,
+        k: int = 4,
+        distance_function: str = str("<=>"),  # as cosine similarity
+        hnsw_ef_search: int = 40,
+        fetch_k: int = 30,
+        lambda_mult: float = 0.7,
+    ) -> list[dict[str, Any]]:
+        """Calculate maximal marginal relevance and return chunk/document metadata."""
         try:
-
             vector = doc_processor.encode(query)
             np_vector = np.array(vector, dtype=np.float32)
 
-            search_to_get_vectors = await self.search(query=query, distance_function=distance_function,
-                                                hnsw_ef_search=hnsw_ef_search,
-                                                top_k=fetch_k)
+            search_to_get_vectors = await self.search(
+                query=query,
+                distance_function=distance_function,
+                hnsw_ef_search=hnsw_ef_search,
+                top_k=fetch_k,
+            )
 
             convert_to_np = [np.array(row[3], dtype=np.float32) for row in search_to_get_vectors]
 
@@ -92,8 +104,32 @@ class SearchServices:
             )
 
             mmr_results = [search_to_get_vectors[i] for i in indices]
-            chunks_id = [doc[2] for doc in mmr_results]
-            contents = await self.get_content_by_chunk_id(chunks_id=chunks_id, session=session)
-            return contents
+            chunk_ids = [doc[2] for doc in mmr_results]
+            document_ids = [doc[4] for doc in mmr_results]
+
+            chunk_map = await self.get_chunks_by_id(chunks_id=chunk_ids, session=session)
+            document_map = await self.get_documents_by_id(
+                document_ids=document_ids, session=session
+            )
+
+            sources: list[dict[str, Any]] = []
+            for doc in mmr_results:
+                chunk_id = doc[2]
+                document_id = doc[4]
+                chunk = chunk_map.get(chunk_id)
+                document = document_map.get(document_id)
+                if not chunk or not document:
+                    continue
+                snippet = chunk.content[:500]
+                sources.append(
+                    {
+                        "chunk_id": chunk_id,
+                        "document_id": document_id,
+                        "content": chunk.content,
+                        "file_name": document.file_name,
+                        "snippet": snippet,
+                    }
+                )
+            return sources
         except Exception as e:
             logger.error(f"MMR search failed {str(e)}")

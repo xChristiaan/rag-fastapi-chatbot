@@ -149,6 +149,7 @@ class Chunk(SQLModel, table=True):
 class Chat(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     username: str = Field(default=None, nullable=False)
+    user_id: UUID | None = Field(default=None, foreign_key="user.id")
     created_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), server_default=func.now())
     )
@@ -159,11 +160,13 @@ class Chat(SQLModel, table=True):
     )
     messages: list["Message"] = Relationship(back_populates="chat", cascade_delete=True)
 
+
 class Message(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     content: str | None = Field(default=None, sa_column=sa.Column(Text, nullable=False))
     role: str | None = Field(default=None, max_length=32, nullable=False)
     chat_id: UUID = Field(default=None, foreign_key="chat.id", nullable=False)
+    user_id: UUID | None = Field(default=None, foreign_key="user.id")
     created_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), server_default=func.now())
     )
@@ -173,3 +176,18 @@ class Message(SQLModel, table=True):
         )
     )
     chat: Chat | None = Relationship(back_populates="messages")
+    sources: list["MessageSource"] = Relationship(back_populates="message", cascade_delete=True)
+
+
+class MessageSource(SQLModel, table=True):
+    __tablename__ = "message_source"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    message_id: UUID = Field(default=None, foreign_key="message.id", nullable=False)
+    document_id: UUID = Field(default=None, foreign_key="document.id", nullable=False)
+    snippet: str = Field(sa_column=sa.Column(Text, nullable=False))
+    created_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), server_default=func.now())
+    )
+
+    message: Message | None = Relationship(back_populates="sources")

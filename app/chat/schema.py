@@ -9,5 +9,6 @@ class ChatSchema(BaseModel):
 class ChatResponse(ChatSchema):
     id: UUID
     username: str
+    user_id: UUID | None
     created_at: datetime
     updated_at: datetime
